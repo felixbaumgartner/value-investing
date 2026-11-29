@@ -1,23 +1,28 @@
 # Value Investing Calculator
 
-A stock analysis tool that estimates fair value using two complementary approaches — **Earnings (EPS) Valuation** and **Book Value Valuation**. Built for value investors who want a quick, assumptions-driven way to evaluate whether a stock is undervalued.
+A stock analysis workbench built around two untouched core approaches — **Earnings (EPS) Valuation** and **Book Value Valuation** — extended with additive institutional-grade analysis tabs (**Reverse & Scenarios**, **Owner FCF & EPV**, **Quality & Peers**, and **Thesis & Export**).
 
 **Live demo:** [value-investing-nine.vercel.app](https://value-investing-nine.vercel.app)
 
 ## Features
 
+### Core Tabs (Original)
 - **Earnings Valuation** — Project future EPS using historical CAGR, set an expected P/E ratio, and compute Net Present Value at multiple discount rates
 - **Book Value Valuation** — Project future BVPS, apply expected ROE to derive future earnings, then discount back to present value
 - **Cross-Method Comparison** — See how both valuation methods converge (or diverge) for the same stock
-- **Watchlist** — Save stocks with your assumptions to localStorage; reload any stock with one click and get fresh data with your saved inputs restored
-- **Insight Cards** — Implied annual return, P/B ratio, D/E ratio health indicator
-- **Company Search** — Autocomplete search by ticker or company name via Finnhub API
+
+### New Additive Tabs
+- **Reverse & Scenarios** — Invert today's stock price to solve the market-implied EPS CAGR ("What is Mr. Market pricing in?"), explore a 2D Break-Even Sensitivity Matrix (`CAGR × Exit P/E`), model probability-weighted Bear/Base/Bull cases with Upside/Downside Asymmetry, and run a 5,000-path browser Monte Carlo simulation with Tornado variance attribution
+- **Owner FCF & EPV** — Value capital-light and buyback-heavy companies using SBC-adjusted Free Cash Flow (Owner Earnings) with configurable horizon, hurdle rate, Margin of Safety, and dividend inclusion, plus Bruce Greenwald's Zero-Growth Earnings Power Value (EPV) vs. Implied Growth Premium
+- **Quality & Peers** — Munger-style assumption consistency auditor (checks `BVPS growth <= ROE x retention` and algebraically reconciles Earnings vs. Book Value divergence), stock diagnostics (ADR currency mismatch, cyclical earnings, negative equity, bank D/E context), 3-Factor DuPont ROE decomposition, Quality X-Ray checklist, and lazy-loaded Industry Peer scatter plot (`P/E` vs. `ROIC/ROE`)
+- **Thesis & Export** — Investment Thesis, Pre-Mortem, and Kill Criteria journal; dated snapshot history & forecast calibration; zero-backend shareable URLs (`?t=AAPL&...`); and 1-click Markdown valuation tear-sheet export
+- **Live Opportunity Radar Watchlist** — Refresh live quotes, rank saved ideas by Margin of Safety / upside, and export/import JSON backups
 
 ## Tech Stack
 
-- **React 18** + **TypeScript** + **Vite**
+- **React 18** + **TypeScript** + **Vite** + **Vitest**
 - **Tailwind CSS** + **shadcn/ui** (Radix primitives)
-- **Finnhub API** — quotes, company profiles, financial metrics, historical data
+- **Finnhub API** — quotes, company profiles, financial metrics, historical series, peer lists (with client-side TTL caching + 429 retry backoff, plus optional Vercel proxy at `api/finnhub.ts`)
 - **MSN Finance API** — accurate P/E ratios as a secondary source
 - **Vercel** — hosting
 
@@ -32,28 +37,16 @@ echo "VITE_FINNHUB_API_KEY=your_key_here" > .env
 
 # Start dev server
 npm run dev
+
+# Run unit tests & production build
+npm test
+npm run build
 ```
 
-## Project Structure
+### Optional Vercel Edge-Cached Proxy
 
-```
-src/
-├── api/            # Finnhub + MSN API clients
-├── components/     # UI components (cards, inputs, panels)
-│   ├── layout/     # Header, Footer
-│   └── ui/         # shadcn/ui primitives
-├── constants/      # Valuation constants (discount rates, slider ranges)
-├── hooks/          # useStockData (data fetching + state), useWatchlist (localStorage)
-├── pages/          # Index.tsx (main page)
-├── types/          # TypeScript interfaces
-└── utils/          # Calculation functions, formatters
-```
+To keep your Finnhub API key out of the client bundle in production and edge-cache responses on Vercel:
+1. Add `FINNHUB_API_KEY` as a server-side environment variable in Vercel
+2. Set `VITE_API_PROXY_URL=/api/finnhub`
 
-## How It Works
-
-1. Search for a stock by ticker or company name
-2. Review historical EPS, BVPS, P/E, ROE, and D/E data
-3. Set your growth assumptions using sliders (EPS CAGR, P/E, BVPS CAGR, ROE)
-4. View the projected future price and NPV at 5%, 8%, 10%, 12%, 15% discount rates
-5. Get a verdict: Undervalued, Fairly Valued, or Overvalued
-6. Save to your watchlist for quick access later
+Local `npm run dev` continues to work directly with `VITE_FINNHUB_API_KEY` without any backend server.
