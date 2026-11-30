@@ -1,6 +1,131 @@
 import type { EpsHistoryEntry, NpvResult } from "@/types/stock";
 import { DISCOUNT_RATES, PROJECTION_YEARS } from "@/constants/valuation";
 
+export type EpsPredictability = "predictable" | "mixed" | "cyclical" | "insufficient";
+
+/**
+ * Compute median of finite numbers (resistant to single-year P/E outliers).
+ */
+export function computeMedian(values: number[]): number | null {
+  const valid = values.filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
+  if (valid.length === 0) return null;
+  const mid = Math.floor(valid.length / 2);
+  return valid.length % 2 !== 0
+    ? valid[mid]
+    : (valid[mid - 1] + valid[mid]) / 2;
+}
+
+/**
+ * Buffettology cumulative dividends collected over `years` years (undiscounted).
+ */
+export function computeCumulativeDividends(
+  annualDividendPerShare: number,
+  years: number = PROJECTION_YEARS,
+  dividendGrowthRate = 0
+): number {
+  if (
+    !Number.isFinite(annualDividendPerShare) ||
+    annualDividendPerShare <= 0 ||
+    years <= 0
+  ) {
+    return 0;
+  }
+  const g = Math.max(-0.2, Math.min(0.25, dividendGrowthRate));
+  let total = 0;
+  for (let t = 1; t <= years; t++) {
+    total += annualDividendPerShare * Math.pow(1 + g, t);
+  }
+  return total;
+}
+
+/**
+ * Buffettology "Consumer Monopoly" earnings predictability test.
+ * Checks whether annual EPS is consistently positive and upward-trending.
+ */
+export function assessEpsPredictability(epsHistory: EpsHistoryEntry[]): {
+  rating: EpsPredictability;
+  positiveYears: number;
+  totalYears: number;
+  upYears: number;
+  summary: string;
+} {
+  const valid = epsHistory
+    .slice(0, 8)
+    .map((e) => e.epsDiluted)
+    .filter((v): v is number => v !== null && Number.isFinite(v));
+
+  if (valid.length < 4) {
+    return {
+      rating: "insufficient",
+      positiveYears: valid.filter((v) => v > 0).length,
+      totalYears: valid.length,
+      upYears: 0,
+      summary: "Limited EPS history (< 4 years) to judge predictability.",
+    };
+  }
+
+  const positiveYears = valid.filter((v) => v > 0).length;
+  // valid is most-recent-first, so valid[i] > valid[i + 1] means EPS grew YoY
+  let upYears = 0;
+  for (let i = 0; i < valid.length - 1; i++) {
+    if (valid[i] > valid[i + 1]) upYears++;
+  }
+  const comparisons = valid.length - 1;
+  const max = Math.max(...valid);
+  const min = Math.min(...valid);
+  const avg = valid.reduce((s, v) => s + v, 0) / valid.length;
+  const swing = avg > 0 ? (max - min) / avg : Infinity;
+
+  if (positiveYears < valid.length || swing > 1.5) {
+    return {
+      rating: "cyclical",
+      positiveYears,
+      totalYears: valid.length,
+      upYears,
+      summary: `${positiveYears}/${valid.length} profitable yrs — volatile/cyclical earnings. Buffettology warns EPS CAGR projections are unreliable here.`,
+    };
+  }
+
+  if (upYears / comparisons >= 0.65 && valid[0] > valid[valid.length - 1]) {
+    return {
+      rating: "predictable",
+      positiveYears,
+      totalYears: valid.length,
+      upYears,
+      summary: `${positiveYears}/${valid.length} profitable yrs, ${upYears}/${comparisons} YoY increases — strong Buffettology "Consumer Monopoly" earnings consistency.`,
+    };
+  }
+
+  return {
+    rating: "mixed",
+    positiveYears,
+    totalYears: valid.length,
+    upYears,
+    summary: `${positiveYears}/${valid.length} profitable yrs (${upYears}/${comparisons} YoY increases) — moderately steady earnings.`,
+  };
+}
+
+/**
+ * Gordon / Wilcox Justified P/B = (ROE - g) / (r - g).
+ * Returns null when growth >= discount rate or inputs are invalid.
+ */
+export function computeJustifiedPb(
+  roe: number,
+  growthRate: number,
+  discountRate = 0.1
+): number | null {
+  if (
+    !Number.isFinite(roe) ||
+    !Number.isFinite(growthRate) ||
+    !Number.isFinite(discountRate)
+  ) {
+    return null;
+  }
+  const g = Math.min(growthRate, discountRate - 0.015);
+  if (discountRate - g <= 0.005 || roe <= g) return null;
+  return (roe - g) / (discountRate - g);
+}
+
 /**
  * Check whether a fundamental per-share baseline (EPS, BVPS, FCF/sh) is valid
  * for positive exponential compounding.

@@ -1,13 +1,17 @@
 import { describe, it, expect } from "vitest";
 import {
+  assessEpsPredictability,
   canCompoundBaseline,
   computeBuyBelowPrice,
   computeCagr,
+  computeCumulativeDividends,
   computeDividendPv,
   computeEpsCagrs,
   computeFutureEps,
   computeFuturePrice,
   computeImpliedAnnualReturn,
+  computeJustifiedPb,
+  computeMedian,
   computeNormalizedEps,
   computeNpv,
   getVerdict,
@@ -70,5 +74,41 @@ describe("core valuation calculations", () => {
     expect(getVerdict(100, 120, 0.15)).toBe("undervalued");
     expect(getVerdict(100, 105, 0.15)).toBe("fairly-valued");
     expect(getVerdict(100, 80, 0.15)).toBe("overvalued");
+  });
+
+  it("computes median P/E resistant to outlier spikes", () => {
+    expect(computeMedian([15, 16, 18, 19, 180])).toBeCloseTo(18, 4);
+    expect(computeMedian([10, 20, 30, 40])).toBeCloseTo(25, 4);
+    expect(computeMedian([])).toBeNull();
+  });
+
+  it("computes Buffettology cumulative dividends accurately", () => {
+    expect(computeCumulativeDividends(2, 5, 0)).toBeCloseTo(10, 4);
+    expect(computeCumulativeDividends(2, 10, 0.05)).toBeGreaterThan(26);
+    expect(computeCumulativeDividends(0, 5, 0.05)).toBe(0);
+  });
+
+  it("classifies predictable Consumer Monopoly EPS vs cyclical EPS", () => {
+    const steady = [
+      { year: "2025", eps: 8.0, epsDiluted: 8.0 },
+      { year: "2024", eps: 7.2, epsDiluted: 7.2 },
+      { year: "2023", eps: 6.5, epsDiluted: 6.5 },
+      { year: "2022", eps: 5.9, epsDiluted: 5.9 },
+      { year: "2021", eps: 5.2, epsDiluted: 5.2 },
+    ];
+    expect(assessEpsPredictability(steady).rating).toBe("predictable");
+
+    const cyclical = [
+      { year: "2025", eps: 6.0, epsDiluted: 6.0 },
+      { year: "2024", eps: -1.5, epsDiluted: -1.5 },
+      { year: "2023", eps: 4.0, epsDiluted: 4.0 },
+      { year: "2022", eps: 1.0, epsDiluted: 1.0 },
+    ];
+    expect(assessEpsPredictability(cyclical).rating).toBe("cyclical");
+  });
+
+  it("computes Gordon/Wilcox Justified P/B = (ROE - g) / (r - g)", () => {
+    // ROE = 20%, g = 5%, r = 10% -> (0.20 - 0.05) / (0.10 - 0.05) = 3.0x
+    expect(computeJustifiedPb(0.2, 0.05, 0.1)).toBeCloseTo(3.0, 4);
   });
 });

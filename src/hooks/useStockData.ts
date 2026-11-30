@@ -6,7 +6,9 @@ import {
   fetchMsnPeRatio,
 } from "@/api/stockApi";
 import {
+  assessEpsPredictability,
   canCompoundBaseline,
+  computeCumulativeDividends,
   computeEpsCagrs,
   computeFutureEps,
   computeFuturePrice,
@@ -16,6 +18,7 @@ import {
   computeFutureEpsFromBv,
   computeNormalizedEps,
   computeSeriesCagrs,
+  type EpsPredictability,
 } from "@/utils/calculations";
 import {
   computeDuPontHistory,
@@ -54,7 +57,23 @@ export interface UseStockDataReturn {
   currentEps: number | null;
   currentPe: number | null;
 
-  // Existing Earnings tab (100% untouched calculations)
+  // Tabs 1 & 2 Buffettology controls (defaults: 5Y, dividends off — identical to original)
+  buffettologyHorizon: 5 | 10;
+  setBuffettologyHorizon: (years: 5 | 10) => void;
+  buffettologyIncludeDividends: boolean;
+  setBuffettologyIncludeDividends: (include: boolean) => void;
+  epsPredictability: {
+    rating: EpsPredictability;
+    positiveYears: number;
+    totalYears: number;
+    upYears: number;
+    summary: string;
+  };
+  earningsCumulativeDividends: number;
+  bvCumulativeDividends: number;
+  buffettologyDividendPerShare: number;
+
+  // Earnings tab
   expectedCagr: number | null;
   expectedPe: number | null;
   futureEps: number | null;
@@ -187,6 +206,11 @@ export function useStockData(): UseStockDataReturn {
     sevenYear: null,
   });
 
+  // Tabs 1 & 2 Buffettology controls (5Y & price-only by default)
+  const [buffettologyHorizon, setBuffettologyHorizon] = useState<5 | 10>(5);
+  const [buffettologyIncludeDividends, setBuffettologyIncludeDividends] =
+    useState<boolean>(false);
+
   // Existing Earnings tab state
   const [expectedCagr, setExpectedCagrState] = useState<number | null>(null);
   const [expectedPe, setExpectedPeState] = useState<number | null>(null);
@@ -217,27 +241,61 @@ export function useStockData(): UseStockDataReturn {
   const currentPe = quote?.pe ?? null;
   const currentRoe = roeHistory.length > 0 ? roeHistory[0].roe : null;
 
-  // ── Existing Earnings tab derived values (100% original math) ──
+  const buffettologyDividendPerShare = useMemo(() => {
+    if (!buffettologyIncludeDividends) return 0;
+    return quote?.dividendPerShare && quote.dividendPerShare > 0
+      ? quote.dividendPerShare
+      : 0;
+  }, [buffettologyIncludeDividends, quote?.dividendPerShare]);
+
+  const epsPredictability = useMemo(
+    () => assessEpsPredictability(epsHistory),
+    [epsHistory]
+  );
+
+  // ── Earnings tab derived values (5Y/10Y + optional dividends + negative-EPS guard) ──
   const futureEps = useMemo(() => {
-    if (currentEps === null || expectedCagr === null) return null;
-    return computeFutureEps(currentEps, expectedCagr);
-  }, [currentEps, expectedCagr]);
+    if (!canCompoundBaseline(currentEps) || expectedCagr === null) return null;
+    return computeFutureEps(currentEps, expectedCagr, buffettologyHorizon);
+  }, [currentEps, expectedCagr, buffettologyHorizon]);
 
   const futurePrice = useMemo(() => {
     if (futureEps === null || expectedPe === null) return null;
     return computeFuturePrice(futureEps, expectedPe);
   }, [futureEps, expectedPe]);
 
+  const earningsDivGrowth = expectedCagr !== null ? Math.min(expectedCagr, 0.1) : 0;
+
+  const earningsCumulativeDividends = useMemo(
+    () =>
+      computeCumulativeDividends(
+        buffettologyDividendPerShare,
+        buffettologyHorizon,
+        earningsDivGrowth
+      ),
+    [buffettologyDividendPerShare, buffettologyHorizon, earningsDivGrowth]
+  );
+
   const npvResults = useMemo(() => {
     if (futurePrice === null) return [];
-    return computeAllNpvs(futurePrice);
-  }, [futurePrice]);
+    return computeAllNpvs(
+      futurePrice,
+      buffettologyHorizon,
+      buffettologyDividendPerShare,
+      earningsDivGrowth
+    );
+  }, [
+    futurePrice,
+    buffettologyHorizon,
+    buffettologyDividendPerShare,
+    earningsDivGrowth,
+  ]);
 
-  // ── Existing Book Value tab derived values (100% original math) ──
+  // ── Book Value tab derived values (5Y/10Y + optional dividends + negative-BVPS guard) ──
   const futureBvps = useMemo(() => {
-    if (currentBvps === null || expectedBvpsCagr === null) return null;
-    return computeFutureBvps(currentBvps, expectedBvpsCagr);
-  }, [currentBvps, expectedBvpsCagr]);
+    if (!canCompoundBaseline(currentBvps) || expectedBvpsCagr === null) return null;
+    return computeFutureBvps(currentBvps, expectedBvpsCagr, buffettologyHorizon);
+  }, [currentBvps, expectedBvpsCagr, buffettologyHorizon]);
 
   const futureEpsFromBv = useMemo(() => {
     if (futureBvps === null || expectedRoe === null) return null;
@@ -249,10 +307,32 @@ export function useStockData(): UseStockDataReturn {
     return computeFuturePrice(futureEpsFromBv, expectedPeBv);
   }, [futureEpsFromBv, expectedPeBv]);
 
+  const bvDivGrowth = expectedBvpsCagr !== null ? Math.min(expectedBvpsCagr, 0.1) : 0;
+
+  const bvCumulativeDividends = useMemo(
+    () =>
+      computeCumulativeDividends(
+        buffettologyDividendPerShare,
+        buffettologyHorizon,
+        bvDivGrowth
+      ),
+    [buffettologyDividendPerShare, buffettologyHorizon, bvDivGrowth]
+  );
+
   const npvResultsBv = useMemo(() => {
     if (futurePriceFromBv === null) return [];
-    return computeAllNpvs(futurePriceFromBv);
-  }, [futurePriceFromBv]);
+    return computeAllNpvs(
+      futurePriceFromBv,
+      buffettologyHorizon,
+      buffettologyDividendPerShare,
+      bvDivGrowth
+    );
+  }, [
+    futurePriceFromBv,
+    buffettologyHorizon,
+    buffettologyDividendPerShare,
+    bvDivGrowth,
+  ]);
 
   // ── New Tabs derived values (Reverse/Scenarios & Owner Earnings/EPV) ──
   const effectiveAdvancedBaseEps = useMemo(() => {
@@ -339,6 +419,8 @@ export function useStockData(): UseStockDataReturn {
       setExpectedFcfCagrState(initialAssumptions?.expectedFcfCagr ?? null);
       setExpectedPfcfState(initialAssumptions?.expectedPfcf ?? null);
       setSbcHaircutState(initialAssumptions?.sbcHaircut ?? 0);
+      setBuffettologyHorizon(initialAssumptions?.horizonYears === 10 ? 10 : 5);
+      setBuffettologyIncludeDividends(initialAssumptions?.includeDividends ?? false);
       setSettings({
         horizonYears: initialAssumptions?.horizonYears ?? PROJECTION_YEARS,
         hurdleRate: initialAssumptions?.hurdleRate ?? 0.1,
@@ -440,26 +522,51 @@ export function useStockData(): UseStockDataReturn {
           }, []);
         setPeHistory(peEntries);
 
-        // --- BVPS history (unchanged core logic for Tab 2) ---
+        // --- Smart BVPS history (prefer per-share series, guard against double-dividing) ---
+        const metricBvps =
+          toFiniteNumber(m.bookValuePerShareAnnual) ??
+          toFiniteNumber(m.bookValuePerShareQuarterly);
         const sharesOutstanding = toFiniteNumber(profileData.shareOutstanding);
+        const directBvpsSeries = annual.bookValuePerShare ?? [];
         const bookValueSeries = annual.bookValue ?? [];
-        const bvpsEntries: BvpsHistoryEntry[] = bookValueSeries
-          .slice(0, 8)
-          .map((item) => {
-            const totalBv = toFiniteNumber(item.v);
-            const bvps =
-              totalBv !== null && sharesOutstanding !== null && sharesOutstanding > 0
-                ? totalBv / sharesOutstanding
-                : null;
-            return {
+        let bvpsEstimatedFromCurrentShares = false;
+        let bvpsEntries: BvpsHistoryEntry[] = [];
+
+        if (directBvpsSeries.length > 0) {
+          bvpsEntries = directBvpsSeries.slice(0, 8).map((item) => ({
+            year: extractYear(item.period),
+            bvps: toFiniteNumber(item.v),
+          }));
+        } else if (bookValueSeries.length > 0) {
+          const firstRaw = toFiniteNumber(bookValueSeries[0]?.v);
+          const alreadyPerShare =
+            metricBvps !== null &&
+            firstRaw !== null &&
+            Math.abs(metricBvps) > 0.01 &&
+            Math.abs(firstRaw / metricBvps) > 0.35 &&
+            Math.abs(firstRaw / metricBvps) < 2.8;
+
+          if (alreadyPerShare) {
+            bvpsEntries = bookValueSeries.slice(0, 8).map((item) => ({
               year: extractYear(item.period),
-              bvps,
-            };
-          });
+              bvps: toFiniteNumber(item.v),
+            }));
+          } else {
+            bvpsEstimatedFromCurrentShares = sharesOutstanding !== null;
+            bvpsEntries = bookValueSeries.slice(0, 8).map((item) => {
+              const totalBv = toFiniteNumber(item.v);
+              const bvps =
+                totalBv !== null &&
+                sharesOutstanding !== null &&
+                sharesOutstanding > 0
+                  ? totalBv / sharesOutstanding
+                  : null;
+              return { year: extractYear(item.period), bvps };
+            });
+          }
+        }
         setBvpsHistory(bvpsEntries);
         setBvpsCagr(computeBvpsCagrs(bvpsEntries.map((e) => e.bvps)));
-
-        const metricBvps = toFiniteNumber(m.bookValuePerShareAnnual);
         setCurrentBvps(metricBvps ?? bvpsEntries[0]?.bvps ?? null);
 
         // --- ROE history (unchanged core logic) ---
@@ -581,7 +688,7 @@ export function useStockData(): UseStockDataReturn {
           dupontHistory,
           cashConversion,
           qualitySignals,
-          bvpsEstimatedFromCurrentShares: bookValueSeries.length > 0 && sharesOutstanding !== null,
+          bvpsEstimatedFromCurrentShares,
           currencyMismatch,
           isFinancialSector: financialSector,
           isCyclicalEarnings: cyclicalEarnings,
@@ -663,6 +770,8 @@ export function useStockData(): UseStockDataReturn {
     // New tabs
     setQuality(null);
     setSettings(DEFAULT_SETTINGS);
+    setBuffettologyHorizon(5);
+    setBuffettologyIncludeDividends(false);
     setExpectedFcfCagrState(null);
     setExpectedPfcfState(null);
     setSbcHaircutState(0);
@@ -678,6 +787,14 @@ export function useStockData(): UseStockDataReturn {
     epsCagr,
     currentEps,
     currentPe,
+    buffettologyHorizon,
+    setBuffettologyHorizon,
+    buffettologyIncludeDividends,
+    setBuffettologyIncludeDividends,
+    epsPredictability,
+    earningsCumulativeDividends,
+    bvCumulativeDividends,
+    buffettologyDividendPerShare,
     expectedCagr,
     expectedPe,
     futureEps,
