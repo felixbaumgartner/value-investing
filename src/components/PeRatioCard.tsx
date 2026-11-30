@@ -14,6 +14,7 @@ import {
   TooltipContent,
 } from "@/components/ui/tooltip";
 import { formatPeRatio } from "@/utils/formatters";
+import { computeMedian } from "@/utils/calculations";
 import type { PeHistoryEntry } from "@/types/stock";
 
 interface PeRatioCardProps {
@@ -22,10 +23,15 @@ interface PeRatioCardProps {
 }
 
 export function PeRatioCard({ currentPe, peHistory }: PeRatioCardProps) {
+  const peValues = peHistory.map((e) => e.peRatio);
   const avgPe =
-    peHistory.length > 0
-      ? peHistory.reduce((sum, entry) => sum + entry.peRatio, 0) / peHistory.length
+    peValues.length > 0
+      ? peValues.reduce((sum, v) => sum + v, 0) / peValues.length
       : null;
+  const medianPe = computeMedian(peValues);
+  const minPe = peValues.length > 0 ? Math.min(...peValues) : null;
+  const maxPe = peValues.length > 0 ? Math.max(...peValues) : null;
+  const hasOutliers = peValues.some((v) => v > 80);
 
   return (
     <Card>
@@ -39,7 +45,8 @@ export function PeRatioCard({ currentPe, peHistory }: PeRatioCardProps) {
             <TooltipContent className="max-w-xs">
               <p>
                 Price-to-Earnings ratio shows how much investors pay per dollar
-                of earnings. Lower P/E may indicate undervaluation.
+                of earnings. Compare Median vs. Average P/E — a single
+                recession-year spike can distort the average.
               </p>
             </TooltipContent>
           </Tooltip>
@@ -65,7 +72,19 @@ export function PeRatioCard({ currentPe, peHistory }: PeRatioCardProps) {
               <TableRow key={entry.year}>
                 <TableCell className="font-medium">{entry.year}</TableCell>
                 <TableCell className="text-right">
-                  {formatPeRatio(entry.peRatio)}
+                  <span
+                    className={
+                      entry.peRatio > 80 ? "text-amber-600 font-medium" : ""
+                    }
+                    title={
+                      entry.peRatio > 80
+                        ? "Outlier P/E (>80x) — may skew arithmetic average"
+                        : undefined
+                    }
+                  >
+                    {formatPeRatio(entry.peRatio)}
+                    {entry.peRatio > 80 ? "*" : ""}
+                  </span>
                 </TableCell>
               </TableRow>
             ))}
@@ -73,11 +92,33 @@ export function PeRatioCard({ currentPe, peHistory }: PeRatioCardProps) {
         </Table>
 
         {avgPe != null && (
-          <div className="mt-4 pt-3 border-t flex items-baseline gap-2">
-            <span className="text-sm text-muted-foreground">
-              {peHistory.length}-Year Average:
-            </span>
-            <span className="font-semibold">{formatPeRatio(avgPe)}</span>
+          <div className="mt-4 pt-3 border-t space-y-1.5 text-sm">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-muted-foreground">
+                  {peHistory.length}-Yr Median:
+                </span>
+                <span className="font-semibold text-primary">
+                  {medianPe != null ? formatPeRatio(medianPe) : "N/A"}
+                </span>
+              </div>
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-muted-foreground">Average:</span>
+                <span className="font-semibold">{formatPeRatio(avgPe)}</span>
+              </div>
+            </div>
+            {minPe != null && maxPe != null && peValues.length >= 2 && (
+              <div className="text-xs text-muted-foreground flex items-center justify-between">
+                <span>
+                  Range: {formatPeRatio(minPe)} – {formatPeRatio(maxPe)}
+                </span>
+                {hasOutliers && (
+                  <span className="text-amber-700">
+                    *Outlier skews avg; prefer Median
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         )}
       </CardContent>
