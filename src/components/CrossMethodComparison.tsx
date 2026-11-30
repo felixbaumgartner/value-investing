@@ -6,6 +6,7 @@ import {
   TooltipContent,
 } from "@/components/ui/tooltip";
 import { formatCurrency } from "@/utils/formatters";
+import { computeCrossMethodReconciliation } from "@/utils/advancedValuation";
 import { cn } from "@/lib/utils";
 import type { NpvResult } from "@/types/stock";
 
@@ -13,12 +14,24 @@ interface CrossMethodComparisonProps {
   currentPrice: number;
   earningsNpvResults: NpvResult[];
   bookValueNpvResults: NpvResult[];
+  futureEpsEarnings?: number | null;
+  futureEpsBookValue?: number | null;
+  futureBvps?: number | null;
+  expectedRoe?: number | null;
+  expectedPeEarnings?: number | null;
+  expectedPeBv?: number | null;
 }
 
 export function CrossMethodComparison({
   currentPrice,
   earningsNpvResults,
   bookValueNpvResults,
+  futureEpsEarnings = null,
+  futureEpsBookValue = null,
+  futureBvps = null,
+  expectedRoe = null,
+  expectedPeEarnings = null,
+  expectedPeBv = null,
 }: CrossMethodComparisonProps) {
   const earningsNpv10 = earningsNpvResults.find(
     (r) => r.discountRate === 0.1
@@ -33,6 +46,15 @@ export function CrossMethodComparison({
   const divergence =
     avg > 0 ? Math.abs(earningsNpv10 - bookValueNpv10) / avg : 0;
   const converge = divergence < 0.15;
+
+  const reconciliation = computeCrossMethodReconciliation({
+    futureEpsEarnings,
+    futureEpsBookValue,
+    futureBvps,
+    expectedRoe,
+    expectedPeEarnings,
+    expectedPeBv,
+  });
 
   return (
     <Card>
@@ -77,27 +99,32 @@ export function CrossMethodComparison({
 
         <div
           className={cn(
-            "mt-4 rounded-lg border p-3 flex items-center gap-2",
+            "mt-4 rounded-lg border p-3 flex items-start gap-2",
             converge
               ? "bg-green-50 border-green-200"
               : "bg-amber-50 border-amber-200"
           )}
         >
           {converge ? (
-            <CheckCircle2 className="h-4 w-4 text-green-600 shrink-0" />
+            <CheckCircle2 className="h-4 w-4 text-green-600 shrink-0 mt-0.5" />
           ) : (
-            <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
+            <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
           )}
-          <p
+          <div
             className={cn(
-              "text-xs",
+              "text-xs space-y-1",
               converge ? "text-green-800" : "text-amber-800"
             )}
           >
-            {converge
-              ? "Both methods converge on a similar fair value, increasing confidence in the estimate."
-              : "The two methods diverge significantly. Investigate which assumptions may be off, or whether the company's earnings and book value tell different stories."}
-          </p>
+            <p>
+              {converge
+                ? "Both methods converge on a similar fair value, increasing confidence in the estimate."
+                : "The two methods diverge significantly. Investigate which assumptions may be off, or whether the company's earnings and book value tell different stories."}
+            </p>
+            {!converge && reconciliation.explanation && (
+              <p className="font-medium">{reconciliation.explanation}</p>
+            )}
+          </div>
         </div>
       </CardContent>
     </Card>

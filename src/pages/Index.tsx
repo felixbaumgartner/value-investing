@@ -19,6 +19,7 @@ import { FutureRoeInput } from "@/components/FutureRoeInput";
 import { DebtEquityCard } from "@/components/DebtEquityCard";
 import { CrossMethodComparison } from "@/components/CrossMethodComparison";
 import { BookValueInsights } from "@/components/BookValueInsights";
+import { BuffettologyToolbar } from "@/components/BuffettologyToolbar";
 import { ReverseScenariosTab } from "@/components/tabs/ReverseScenariosTab";
 import { OwnerEarningsEpvTab } from "@/components/tabs/OwnerEarningsEpvTab";
 import { QualityPeersTab } from "@/components/tabs/QualityPeersTab";
@@ -41,6 +42,14 @@ export default function Index() {
     epsCagr,
     currentEps,
     currentPe,
+    buffettologyHorizon,
+    setBuffettologyHorizon,
+    buffettologyIncludeDividends,
+    setBuffettologyIncludeDividends,
+    epsPredictability,
+    earningsCumulativeDividends,
+    bvCumulativeDividends,
+    buffettologyDividendPerShare,
     expectedCagr,
     expectedPe,
     futureEps,
@@ -254,11 +263,25 @@ export default function Index() {
               </TabsTrigger>
             </TabsList>
 
-            {/* ── Tab 1: Earnings (EPS & P/E) Valuation (UNTOUCHED) ── */}
+            {/* ── Tab 1: Earnings (EPS & P/E) Valuation (Buffettology) ── */}
             <TabsContent value="earnings" className="space-y-6">
+              <BuffettologyToolbar
+                mode="earnings"
+                horizonYears={buffettologyHorizon}
+                onHorizonChange={setBuffettologyHorizon}
+                includeDividends={buffettologyIncludeDividends}
+                onIncludeDividendsChange={setBuffettologyIncludeDividends}
+                quote={quote}
+                epsPredictability={epsPredictability}
+              />
+
               {/* EPS Growth + P/E History side by side */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <EpsGrowthCard epsCagr={epsCagr} epsHistory={epsHistory} />
+                <EpsGrowthCard
+                  epsCagr={epsCagr}
+                  epsHistory={epsHistory}
+                  currentEps={currentEps}
+                />
                 <PeRatioCard currentPe={currentPe} peHistory={peHistory} />
               </div>
 
@@ -271,6 +294,7 @@ export default function Index() {
                     epsCagr={epsCagr}
                     expectedCagr={expectedCagr}
                     futureEps={futureEps}
+                    horizonYears={buffettologyHorizon}
                     onCagrChange={setExpectedCagr}
                   />
                 </>
@@ -284,6 +308,7 @@ export default function Index() {
                   currentPe={currentPe}
                   expectedPe={expectedPe}
                   futurePrice={futurePrice}
+                  horizonYears={buffettologyHorizon}
                   onPeChange={setExpectedPe}
                 />
               )}
@@ -296,25 +321,49 @@ export default function Index() {
                     futurePrice={futurePrice}
                     currentPrice={quote.price}
                     npvResults={npvResults}
+                    horizonYears={buffettologyHorizon}
+                    cumulativeDividends={earningsCumulativeDividends}
                   />
                   <ValuationSummary
                     currentPrice={quote.price}
                     futurePrice={futurePrice}
                     npvResults={npvResults}
+                    horizonYears={buffettologyHorizon}
+                    annualDividendPerShare={buffettologyDividendPerShare}
+                    dividendGrowthRate={
+                      expectedCagr !== null ? Math.min(expectedCagr, 0.1) : 0
+                    }
                   />
                   {bothMethodsComplete && (
                     <CrossMethodComparison
                       currentPrice={quote.price}
                       earningsNpvResults={npvResults}
                       bookValueNpvResults={npvResultsBv}
+                      futureEpsEarnings={futureEps}
+                      futureEpsBookValue={futureEpsFromBv}
+                      futureBvps={futureBvps}
+                      expectedRoe={expectedRoe}
+                      expectedPeEarnings={expectedPe}
+                      expectedPeBv={expectedPeBv}
                     />
                   )}
                 </>
               )}
             </TabsContent>
 
-            {/* ── Tab 2: Book Value Valuation (UNTOUCHED) ── */}
+            {/* ── Tab 2: Book Value Valuation (Buffettology) ── */}
             <TabsContent value="bookvalue" className="space-y-6">
+              <BuffettologyToolbar
+                mode="bookvalue"
+                horizonYears={buffettologyHorizon}
+                onHorizonChange={setBuffettologyHorizon}
+                includeDividends={buffettologyIncludeDividends}
+                onIncludeDividendsChange={setBuffettologyIncludeDividends}
+                quote={quote}
+                currentBvps={currentBvps}
+                currentRoe={currentRoe}
+              />
+
               {/* BVPS Growth Card — always visible */}
               <BvpsGrowthCard bvpsCagr={bvpsCagr} bvpsHistory={bvpsHistory} />
 
@@ -325,8 +374,11 @@ export default function Index() {
                   <FutureBvpsInput
                     currentBvps={currentBvps}
                     bvpsCagr={bvpsCagr}
+                    roeHistory={roeHistory}
+                    payoutRatio={quote.payoutRatio}
                     expectedBvpsCagr={expectedBvpsCagr}
                     futureBvps={futureBvps}
+                    horizonYears={buffettologyHorizon}
                     onCagrChange={setExpectedBvpsCagr}
                   />
                 </>
@@ -338,13 +390,20 @@ export default function Index() {
                   <Separator />
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <RoeHistoryCard roeHistory={roeHistory} />
-                    <DebtEquityCard debtEquityHistory={debtEquityHistory} />
+                    <DebtEquityCard
+                      debtEquityHistory={debtEquityHistory}
+                      isFinancialSector={quality?.isFinancialSector}
+                      industry={quote.industry}
+                    />
                   </div>
                   <FutureRoeInput
                     futureBvps={futureBvps}
                     roeHistory={roeHistory}
                     expectedRoe={expectedRoe}
+                    expectedBvpsCagr={expectedBvpsCagr}
+                    payoutRatio={quote.payoutRatio}
                     futureEpsFromBv={futureEpsFromBv}
+                    horizonYears={buffettologyHorizon}
                     onRoeChange={setExpectedRoe}
                   />
                 </>
@@ -361,6 +420,8 @@ export default function Index() {
                     currentPe={currentPe}
                     expectedPe={expectedPeBv}
                     futurePrice={futurePriceFromBv}
+                    horizonYears={buffettologyHorizon}
+                    syncPeFromEarnings={expectedPe}
                     onPeChange={setExpectedPeBv}
                     title="Step 3: Set Your Expected P/E Ratio"
                   />
@@ -375,23 +436,39 @@ export default function Index() {
                     futurePrice={futurePriceFromBv}
                     currentPrice={quote.price}
                     npvResults={npvResultsBv}
+                    horizonYears={buffettologyHorizon}
+                    cumulativeDividends={bvCumulativeDividends}
                   />
                   <ValuationSummary
                     currentPrice={quote.price}
                     futurePrice={futurePriceFromBv}
                     npvResults={npvResultsBv}
+                    horizonYears={buffettologyHorizon}
+                    annualDividendPerShare={buffettologyDividendPerShare}
+                    dividendGrowthRate={
+                      expectedBvpsCagr !== null ? Math.min(expectedBvpsCagr, 0.1) : 0
+                    }
                   />
                   <BookValueInsights
                     currentPrice={quote.price}
                     currentBvps={currentBvps}
                     futureBvps={futureBvps}
                     futurePriceFromBv={futurePriceFromBv}
+                    expectedRoe={expectedRoe}
+                    expectedBvpsCagr={expectedBvpsCagr}
+                    horizonYears={buffettologyHorizon}
                   />
                   {bothMethodsComplete && (
                     <CrossMethodComparison
                       currentPrice={quote.price}
                       earningsNpvResults={npvResults}
                       bookValueNpvResults={npvResultsBv}
+                      futureEpsEarnings={futureEps}
+                      futureEpsBookValue={futureEpsFromBv}
+                      futureBvps={futureBvps}
+                      expectedRoe={expectedRoe}
+                      expectedPeEarnings={expectedPe}
+                      expectedPeBv={expectedPeBv}
                     />
                   )}
                 </>
